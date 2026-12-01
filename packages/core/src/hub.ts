@@ -3,13 +3,13 @@ import { createHandlerRegistries, type HandlerRegistries } from "./shinka";
 
 import { createEventListeners } from "./listeners/event-listeners-bus";
 
-import type { ShinkaEventListeners, IBus, BusProps } from "./types";
+import type { ShinkaEventListeners, IBus, BusProps, IBusAgg } from "./types";
 import type { ManageEventListener } from "./listeners/types";
 import type { ShinkaOnRequest, ShinkaOnDataEvent } from "./shinka";
 
 const { freeze: objectFreeze } = Object;
 
-export class Hub<SO = any, TO = any, TC = any> {
+export class Hub<SO = any, TO = any, TC = any> implements IBusAgg<SO, TO> {
   #userRegistries: HandlerRegistries<SO, TO, IBus<SO, TO>>;
   #eventListeners: ShinkaEventListeners<IBus<SO, TO>>;
   #clientsAlive: Set<Bus<SO, TO, TC>>;

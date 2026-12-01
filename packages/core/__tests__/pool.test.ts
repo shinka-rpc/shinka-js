@@ -7,7 +7,6 @@ import { roundRobin, leastUsed, leastBusy } from "../../schedulers";
 import {
   Server,
   Pool,
-  PoolExtraSym,
   type ShinkaOn,
   type TransportConnectFn,
   type TransportFactory,
@@ -112,7 +111,6 @@ const fakeTransportClient = <SO>(
   >;
 
 test("pool", async () => {
-  expect(PoolExtraSym).toBeDefined();
   const results: Record<string, any>[] = [];
   const busSeq = sequence();
   const clientSeq = sequence();

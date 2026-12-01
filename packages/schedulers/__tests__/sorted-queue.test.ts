@@ -1,10 +1,13 @@
+import { BTree } from "@tylerbu/sorted-btree-es6";
 import { expect, test } from "@jest/globals";
 
 import { SortedQueue } from "../src/adaptive/sorted-queue";
 import { qPush10 } from "./q-push-10";
 
 test("sorted-queue-asc", () => {
-  const q = new SortedQueue((a: number, b: number) => a - b);
+  const q = new SortedQueue(
+    new BTree(undefined, (a: number, b: number) => a - b),
+  );
   q.truncate();
   expect(q.pop()).toBeUndefined();
   qPush10(q);
@@ -35,7 +38,9 @@ test("sorted-queue-asc", () => {
 });
 
 test("sorted-queue-desc", () => {
-  const q = new SortedQueue((a: number, b: number) => b - a);
+  const q = new SortedQueue(
+    new BTree(undefined, (a: number, b: number) => b - a),
+  );
   qPush10(q);
   expect([...q]).toStrictEqual([9, 8, 7, 6, 5, 4, 3, 2, 1, 0]);
   expect(q.pop()).toBe(0);

@@ -1,3 +1,4 @@
+import { BTree } from "@tylerbu/sorted-btree-es6";
 import { Asynq, type AsynqProps } from "@shinka-rpc/concurrency";
 import { SortedQueue } from "./sorted-queue";
 
@@ -7,4 +8,7 @@ export type SortedAsynqProps<T> = {
 };
 
 export const sortedAsynq = <T>({ comparator, waiters }: SortedAsynqProps<T>) =>
-  new Asynq({ items: new SortedQueue(comparator), waiters });
+  new Asynq({
+    items: new SortedQueue(new BTree(undefined, comparator)),
+    waiters,
+  });

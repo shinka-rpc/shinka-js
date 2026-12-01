@@ -1,4 +1,4 @@
-import { BTree } from "@tylerbu/sorted-btree-es6";
+import type { BTree } from "@tylerbu/sorted-btree-es6";
 import type { MapFn, ForEachFn, IQueue } from "@shinka-rpc/collections";
 
 const { freeze: objectFreeze } = Object;
@@ -6,8 +6,8 @@ const { freeze: objectFreeze } = Object;
 export class SortedQueue<T> implements IQueue<T> {
   #btree: BTree<T, void>;
 
-  constructor(comparator: (a: T, b: T) => number) {
-    this.#btree = new BTree(undefined, comparator);
+  constructor(btree: BTree<T>) {
+    this.#btree = btree;
     objectFreeze(this);
   }
 

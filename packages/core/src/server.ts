@@ -17,6 +17,7 @@ import type {
   IBus,
   BusProps,
   ServerOptions,
+  IBusAgg,
 } from "./types";
 import type {
   BaseManageEventListener,
@@ -98,7 +99,7 @@ const enum ServerState {
   STOPPING = 4,
 }
 
-export class Server<SO = any, TO = any, TC = any> {
+export class Server<SO = any, TO = any, TC = any> implements IBusAgg<SO, TO> {
   #hub: Hub<SO, TO, TC>;
   #connectDelegate: DelegateType<TransportConnectFn<SO, TO, any, TC>>;
   #connectFn: TransportConnectFn<SO, TO, any, TC>;

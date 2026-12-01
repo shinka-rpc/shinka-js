@@ -1,77 +1,43 @@
-import type { IBus, ClientProps, BusProps } from "../types";
+import type { IBus, ClientProps, BusProps, IBusAgg } from "../types";
 import type { ManageEventListener } from "../listeners/types";
-import type { ShinkaOn, ShinkaOnRequest, ShinkaOnDataEvent } from "../shinka";
+import type { ShinkaOnRequest, ShinkaOnDataEvent } from "../shinka";
 import { Hub } from "../hub";
 import { defaultSerializerRoot } from "../defaults";
 import { setupHandlerRegistries } from "../shinka";
 import { BusProxy } from "./bus-proxy";
-import { busProxyFR, PoolExtraSym } from "./const";
+import { busProxyFR } from "./const";
 import type { AbstractScheduler, IScheduler, PoolEntry } from "./types";
-
-const enum ENTRY {
-  EXTRA = 0,
-  BUS = 1,
-  BROKEN_SET = 2,
-  DISPOSE = 3,
-  QUEUED = 4,
-  ACQUIRED = 5,
-}
 
 export type PoolProps<SO, TO, TC> = ClientProps<SO, TO, TC> & {
   scheduler: AbstractScheduler<any>; // any is used for practical reason
 };
 
 type PoolVars = {
-  actualSize: number;
-  targetSize: number;
+  actual: number;
+  target: number;
   acquired: number;
 };
 
 const { freeze: objectFreeze, defineProperties: objectDefineProperties } =
-  Object;
+    Object,
+  { isSafeInteger: numberIsSafeInteger } = Number;
 
 const reconnectImmediately = (bus: IBus<any, any>) => bus.start().catch();
 
 const makeEntry = <SO, TO>(
   vars: PoolVars,
-  brokenMap: Map<IBus<SO, TO>, PoolEntry<SO, TO>>,
-  scheduler: IScheduler<SO, TO, any>,
+  scheduler: IScheduler<SO, TO>,
   bus: IBus<SO, TO>,
 ) => {
-  const entry: PoolEntry<SO, TO> = [
-    scheduler[PoolExtraSym]?.(),
-    bus,
-    (bus: IBus<SO, TO>) => brokenMap.set(bus, entry),
-    null as any,
-    0,
-    0,
-  ];
+  const entry: PoolEntry<SO, TO> = [bus, null as any];
   const dispose = () => {
-    entry[ENTRY.ACQUIRED] = 0;
     vars.acquired--;
-    if (!bus.alive) return;
-    entry[ENTRY.QUEUED] = 1;
-    scheduler.push(entry);
+    scheduler.add(entry);
   };
-  entry[ENTRY.DISPOSE] = dispose;
-  return entry;
+  // @ts-expect-error: 2540: mutation before freezing
+  entry[1] = dispose;
+  return objectFreeze(entry);
 };
-
-const onReady =
-  <SO, TO>(
-    brokenMap: Map<IBus<SO, TO>, PoolEntry<SO, TO>>,
-    scheduler: IScheduler<SO, TO, any>,
-  ) =>
-  (bus: IBus<SO, TO>) => {
-    const entry = brokenMap.get(bus)!;
-    if (!entry[ENTRY.ACQUIRED] && !entry[ENTRY.QUEUED]) {
-      entry[ENTRY.QUEUED] = 1;
-      scheduler.push(entry);
-    }
-    brokenMap.delete(bus);
-  };
-
-type OnBusReady<SO, TO> = ReturnType<typeof onReady<SO, TO>>;
 
 export type PoolSize = {
   target: number; // set by user
@@ -80,18 +46,13 @@ export type PoolSize = {
   acquired: number;
 };
 
-export class Pool<SO = any, TO = any, TC = any> implements ShinkaOn<
-  SO,
-  TO,
-  IBus<SO, TO>
-> {
+export class Pool<SO = any, TO = any, TC = any> implements IBusAgg<SO, TO> {
   #hub: Hub<SO, TO, TC>;
   #connectProps: BusProps<SO, TO, TC>;
-  #scheduler: IScheduler<SO, TO, any>;
-  #brokenMap: Map<IBus<SO, TO>, PoolEntry<SO, TO>>; // except STARTED
-  #onBusReady: OnBusReady<SO, TO>;
+  #scheduler: IScheduler<SO, TO>;
   #vars: PoolVars;
-  #makeEntry: (bus: IBus<SO, TO>) => PoolEntry<SO, TO, any>;
+  #makeEntry: (bus: IBus<SO, TO>) => PoolEntry<SO, TO>;
+  #brokenHandle: [(bus: IBus<SO, TO>) => void, (bus: IBus<SO, TO>) => void];
 
   public onRequest: ShinkaOnRequest<SO, TO, IBus<SO, TO>>;
   public onDataEvent: ShinkaOnDataEvent<IBus<SO, TO>>;
@@ -113,12 +74,11 @@ export class Pool<SO = any, TO = any, TC = any> implements ShinkaOn<
   }: PoolProps<SO, TO, TC>) {
     this.#hub = new Hub();
     this.#scheduler = scheduler;
-    const brokenMap = new Map<IBus<SO, TO>, PoolEntry<SO, TO>>();
-    const vars: PoolVars = { actualSize: 0, targetSize: 0, acquired: 0 };
-    this.#onBusReady = onReady(brokenMap, scheduler);
-    this.#brokenMap = brokenMap;
+    const vars: PoolVars = { actual: 0, target: 0, acquired: 0 };
+    const broken = new Set<IBus<SO, TO>>();
     this.#vars = vars;
-    this.#makeEntry = (makeEntry<SO, TO>).bind(0, vars, brokenMap, scheduler);
+    this.#makeEntry = (makeEntry<SO, TO>).bind(0, vars, scheduler);
+    this.#brokenHandle = [broken.add.bind(broken), broken.delete.bind(broken)];
 
     this.#connectProps = {
       outscope,
@@ -138,26 +98,24 @@ export class Pool<SO = any, TO = any, TC = any> implements ShinkaOn<
 
     this.size = objectDefineProperties({} as any as PoolSize, {
       target: {
-        get: () => this.#vars.targetSize,
+        get: () => vars.target,
         set: (newSize: number) => {
-          if (!Number.isSafeInteger(newSize) || newSize < 0)
-            throw new Error("Invalid newSize");
-          const vars = this.#vars,
-            diff = newSize - vars.targetSize;
+          if (!numberIsSafeInteger(newSize) || newSize < 0)
+            throw new Error("Invalid size");
+          const diff = newSize - vars.target;
           if (diff === 0) return;
-          vars.targetSize = newSize;
+          vars.target = newSize;
           diff > 0 ? this.#grow(diff) : this.#shrink(-diff);
         },
       },
       ready: {
-        get: () =>
-          this.#vars.actualSize - this.#brokenMap.size - this.#vars.acquired,
+        get: () => vars.actual - broken.size - vars.acquired,
       },
       actual: {
-        get: () => this.#vars.actualSize,
+        get: () => vars.actual,
       },
       acquired: {
-        get: () => this.#vars.acquired,
+        get: () => vars.acquired,
       },
     });
 
@@ -166,62 +124,43 @@ export class Pool<SO = any, TO = any, TC = any> implements ShinkaOn<
   }
 
   #grow = (diff: number) => {
+    const { 0: brokenAdd, 1: brokenDelete } = this.#brokenHandle;
     for (let i = 0; i < diff; i++) {
-      const bus = this.#hub.create(this.#connectProps),
-        busAddEventListener = bus.addEventListener;
-      busAddEventListener("disconnected", reconnectImmediately);
-      busAddEventListener("connected", this.#onBusReady);
+      const bus = this.#hub.create(this.#connectProps);
       const entry = this.#makeEntry(bus);
-      const { [ENTRY.BROKEN_SET]: brokenSetEntry } = entry;
-      busAddEventListener("disconnected", brokenSetEntry);
-      busAddEventListener("disconnecting", brokenSetEntry);
-      busAddEventListener("connecting", brokenSetEntry);
-      brokenSetEntry(bus);
-      bus.start().catch();
-      this.#vars.actualSize++;
+      const busAddEventListener = bus.addEventListener;
+      busAddEventListener("disconnected", reconnectImmediately);
+      busAddEventListener("disconnected", brokenAdd);
+      busAddEventListener("disconnecting", brokenAdd);
+      busAddEventListener("connecting", brokenAdd);
+      busAddEventListener("connected", brokenDelete);
+      brokenAdd(bus);
+      this.#scheduler.new(entry);
+      reconnectImmediately(bus);
+      this.#vars.actual++;
     }
   };
 
-  #stopEntry = async ({
-    [ENTRY.BUS]: bus,
-    [ENTRY.BROKEN_SET]: brokenSet,
-  }: PoolEntry<SO, TO>) => {
-    this.#vars.actualSize--;
-    const { removeEventListener, stop } = bus;
-    removeEventListener("disconnected", reconnectImmediately);
-    removeEventListener("disconnected", brokenSet);
-    removeEventListener("disconnecting", brokenSet);
-    removeEventListener("connecting", brokenSet);
-    removeEventListener("connected", this.#onBusReady);
-    await stop();
-    this.#brokenMap.delete(bus);
+  #onKilled = ({ 0: bus }: PoolEntry<any, any>) => {
+    const { 0: brokenAdd, 1: brokenDelete } = this.#brokenHandle;
+    const busRemoveEventListener = bus.removeEventListener;
+    busRemoveEventListener("disconnected", reconnectImmediately);
+    busRemoveEventListener("disconnected", brokenAdd);
+    busRemoveEventListener("disconnecting", brokenAdd);
+    busRemoveEventListener("connecting", brokenAdd);
+    busRemoveEventListener("connected", brokenDelete);
+    brokenDelete(bus);
+    this.#vars.actual--;
+    bus.stop();
   };
 
   #shrink = (diff: number) => {
-    for (let i = 0; i < diff; i++) this.#scheduler.pop().then(this.#stopEntry);
-  };
-
-  #acquire = async () => {
-    while (1) {
-      const entry = await this.#scheduler.pop();
-
-      // if (!entry[ENTRY.QUEUED]) throw new Error("Invalid scheduler entry");
-
-      const { [ENTRY.BUS]: bus } = entry;
-      entry[ENTRY.QUEUED] = 0;
-      if (bus.alive) {
-        entry[ENTRY.ACQUIRED] = 1;
-        this.#vars.acquired++;
-        return entry;
-      } else {
-        this.#brokenMap.set(bus, entry);
-      }
-    }
+    for (let i = 0; i < diff; i++) this.#scheduler.kill().then(this.#onKilled);
   };
 
   acquire = async () => {
-    const { [ENTRY.BUS]: bus, [ENTRY.DISPOSE]: dispose } =
-      (await this.#acquire())!;
+    const { 0: bus, 1: dispose } = await this.#scheduler.get();
+    this.#vars.acquired++;
     const proxy = new BusProxy(bus, dispose);
     busProxyFR.register(proxy, proxy.dispose);
     return proxy;

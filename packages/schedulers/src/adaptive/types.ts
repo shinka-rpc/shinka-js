@@ -1,23 +1,10 @@
-import type { Asynq } from "@shinka-rpc/concurrency";
-import type { PoolEntry } from "@shinka-rpc/core";
+export type AdaptiveMeta = [accumulator: number, pending: number | null];
 
-export type ExtraEntry = [accumulator: number, pending: number | null];
+export type Comparator = (a: AdaptiveMeta, b: AdaptiveMeta) => number;
 
-export type Comparator = (
-  a: PoolEntry<any, any, ExtraEntry>,
-  b: PoolEntry<any, any, ExtraEntry>,
-) => number;
+type AdaptiveOn = (meta: AdaptiveMeta) => void;
 
-type AdaptivePush<SO, TO> = (
-  asynq: Asynq<PoolEntry<SO, TO, ExtraEntry>>,
-  entry: PoolEntry<SO, TO, ExtraEntry>,
-) => void;
-
-type AdaptivePop<SO, TO> = (
-  asynq: Asynq<PoolEntry<SO, TO, ExtraEntry>>,
-) => Promise<PoolEntry<SO, TO, ExtraEntry>>;
-
-export type AdaptiveAPI<SO, TO> = {
-  push: AdaptivePush<SO, TO>;
-  pop: AdaptivePop<SO, TO>;
+export type AdaptiveAPI = {
+  push: AdaptiveOn;
+  pop: AdaptiveOn;
 };

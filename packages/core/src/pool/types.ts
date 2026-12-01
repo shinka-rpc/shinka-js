@@ -1,24 +1,20 @@
 import type { IBus } from "../types";
-import { PoolExtraSym } from "./const";
 import type { DisposeContext } from "@shinka-rpc/util";
 
 export type DisposeCb = () => void;
 
 export type DisposableIBus<SO, TO> = IBus<SO, TO> & DisposeContext;
 
-export type PoolEntry<SO, TO, E = any> = [
-  extra: E,
+export type PoolEntry<SO, TO> = readonly [
   bus: IBus<SO, TO>,
-  setBroken: (bus: IBus<SO, TO>) => void,
   dispose: () => void,
-  queued: 0 | 1,
-  acquired: 0 | 1,
 ];
 
 export type AbstractScheduler<T> = {
-  push: (value: T) => void;
-  pop: () => Promise<T>;
-  [PoolExtraSym]?: () => any;
+  new: (value: T) => void; // once per bus
+  kill: () => Promise<T>; // once per bus
+  get: () => Promise<T>; // runtime
+  add: (value: T) => void; // runtime
 };
 
-export type IScheduler<SO, TO, E> = AbstractScheduler<PoolEntry<SO, TO, E>>;
+export type IScheduler<SO, TO> = AbstractScheduler<PoolEntry<SO, TO>>;

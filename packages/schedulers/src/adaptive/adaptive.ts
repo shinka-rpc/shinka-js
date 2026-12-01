@@ -1,22 +1,63 @@
-import type { IScheduler } from "@shinka-rpc/core";
-import { FIFO } from "@shinka-rpc/collections";
-import { PoolExtraSym } from "@shinka-rpc/core";
+import { BTree } from "@tylerbu/sorted-btree-es6";
 
-import type { ExtraEntry, Comparator, AdaptiveAPI } from "./types";
-import { sortedAsynq } from "./sorted-asynq";
+import type { IScheduler, PoolEntry, IBus } from "@shinka-rpc/core";
+import type { IQueue } from "@shinka-rpc/collections";
+import { Asynq, type MaybeConstructor } from "@shinka-rpc/concurrency";
+
+import type { AdaptiveMeta, Comparator, AdaptiveAPI } from "./types";
+import { SortedQueue } from "./sorted-queue";
 
 const { freeze: objectFreeze } = Object;
 
-const initExtra = () => [0, null] satisfies ExtraEntry;
+type Handler<SO, TO> = (bus: IBus<SO, TO>) => void;
+type Handlers<SO, TO> = [Handler<SO, TO>, Handler<SO, TO>];
 
 export const adaptive = <SO, TO>(
   comparator: Comparator,
-  { push, pop }: AdaptiveAPI<SO, TO>,
+  waiters: MaybeConstructor<IQueue<any>>,
+  { push, pop }: AdaptiveAPI,
 ) => {
-  const asynq = sortedAsynq({ comparator, waiters: FIFO });
-  return objectFreeze({
-    push: push.bind(this, asynq),
-    pop: pop.bind(this, asynq),
-    [PoolExtraSym]: initExtra,
-  }) as any as IScheduler<SO, TO, ExtraEntry>;
+  const metaMap = new WeakMap<PoolEntry<SO, TO>, AdaptiveMeta>();
+  const handlerMap = new WeakMap<PoolEntry<SO, TO>, Handlers<SO, TO>>();
+  const comparatorEntry = (a: PoolEntry<SO, TO>, b: PoolEntry<SO, TO>) =>
+    comparator(metaMap.get(a)!, metaMap.get(b)!);
+  const btree = new BTree(undefined, comparatorEntry);
+  const items = new SortedQueue(btree);
+  const asynq = new Asynq({ items, waiters });
+  const add = (entry: PoolEntry<SO, TO>) => {
+    if (entry[0].alive) {
+      push(metaMap.get(entry)!);
+      asynq.push(entry);
+    }
+  };
+  const new_ = (entry: PoolEntry<SO, TO>) => {
+    const meta: AdaptiveMeta = [0, null];
+    const addHandler = add.bind(0, entry);
+    const rmHandler = btree.delete.bind(btree, entry);
+    const busAddEventListener = entry[0].addEventListener;
+    metaMap.set(entry, meta);
+    handlerMap.set(entry, [addHandler, rmHandler]);
+    busAddEventListener("connected", addHandler);
+    busAddEventListener("connecting", rmHandler);
+    busAddEventListener("disconnecting", rmHandler);
+    busAddEventListener("disconnected", rmHandler);
+  };
+  const get = async () => {
+    const entry = await asynq.pop();
+    pop(metaMap.get(entry)!);
+    return entry;
+  };
+  const kill = async () => {
+    const entry = await asynq.pop();
+    const { 0: addHandler, 1: rmHandler } = handlerMap.get(entry)!;
+    const busRemoveEventListener = entry[0].removeEventListener;
+    busRemoveEventListener("connected", addHandler);
+    busRemoveEventListener("connecting", rmHandler);
+    busRemoveEventListener("disconnecting", rmHandler);
+    busRemoveEventListener("disconnected", rmHandler);
+    metaMap.delete(entry);
+    handlerMap.delete(entry);
+    return entry;
+  };
+  return objectFreeze({ new: new_, kill, get, add }) as IScheduler<SO, TO>;
 };
