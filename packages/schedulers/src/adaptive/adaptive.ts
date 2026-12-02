@@ -7,7 +7,7 @@ import { Asynq, type MaybeConstructor } from "@shinka-rpc/concurrency";
 import type { AdaptiveMeta, Comparator, AdaptiveAPI } from "./types";
 import { SortedQueue } from "./sorted-queue";
 
-const { freeze: objectFreeze } = Object;
+const { freeze: objectFreeze, assign: objectAssign } = Object;
 
 type Handler<SO, TO> = (bus: IBus<SO, TO>) => void;
 type Handlers<SO, TO> = [Handler<SO, TO>, Handler<SO, TO>];
@@ -25,15 +25,20 @@ export const adaptive = <SO, TO>(
   const items = new SortedQueue(btree);
   const asynq = new Asynq({ items, waiters });
   const add = (entry: PoolEntry<SO, TO>) => {
-    if (entry[0].alive) {
-      push(metaMap.get(entry)!);
+    const meta = metaMap.get(entry)!;
+    if (meta[1] !== null) {
+      push(meta);
+      meta[1] = null;
       asynq.push(entry);
     }
   };
   const new_ = (entry: PoolEntry<SO, TO>) => {
     const meta: AdaptiveMeta = [0, null];
-    const addHandler = add.bind(0, entry);
-    const rmHandler = btree.delete.bind(btree, entry);
+    const addHandler = asynq.push.bind(asynq, entry);
+    const rmHandler = () => {
+      btree.delete(entry);
+      objectAssign(meta, [0, null]);
+    };
     const busAddEventListener = entry[0].addEventListener;
     metaMap.set(entry, meta);
     handlerMap.set(entry, [addHandler, rmHandler]);
