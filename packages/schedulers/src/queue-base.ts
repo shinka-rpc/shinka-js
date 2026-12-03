@@ -12,10 +12,17 @@ export const queueBase = <SO, TO>(q: Asynq<PoolEntry<SO, TO>>) => {
     enqueued.add(entry);
     qPush(entry);
   };
-  const get = async () => {
+  const getBase = async () => {
     const entry = await qPop();
     enqueued.delete(entry);
     return entry;
+  };
+  const get = async () => {
+    let entry: PoolEntry<SO, TO>;
+    while (1) {
+      entry = await getBase();
+      if (entry[0].alive) return entry;
+    }
   };
   const new_ = (entry: PoolEntry<SO, TO>) => {
     const { 0: bus } = entry;
@@ -24,7 +31,7 @@ export const queueBase = <SO, TO>(q: Asynq<PoolEntry<SO, TO>>) => {
     bus.addEventListener("connected", recycle);
   };
   const kill = async () => {
-    const entry = await get();
+    const entry = await getBase();
     const { 0: bus } = entry;
     const recycle = recycleMap.get(bus)!;
     recycleMap.delete(bus);

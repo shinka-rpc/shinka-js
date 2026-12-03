@@ -15,7 +15,6 @@ export type PoolProps<SO, TO, TC> = ClientProps<SO, TO, TC> & {
 type PoolVars = {
   actual: number;
   target: number;
-  acquired: number;
 };
 
 const { freeze: objectFreeze, defineProperties: objectDefineProperties } =
@@ -25,18 +24,27 @@ const { freeze: objectFreeze, defineProperties: objectDefineProperties } =
 const reconnectImmediately = (bus: IBus<any, any>) => bus.start().catch();
 
 const makeEntry = <SO, TO>(
-  vars: PoolVars,
   scheduler: IScheduler<SO, TO>,
+  acquired: Map<IBus<SO, TO>, () => void>,
   bus: IBus<SO, TO>,
 ) => {
   const entry: PoolEntry<SO, TO> = [bus, null as any];
   const dispose = () => {
-    vars.acquired--;
+    acquired.delete(bus);
     scheduler.add(entry);
   };
   // @ts-expect-error: 2540: mutation before freezing
   entry[1] = dispose;
   return objectFreeze(entry);
+};
+
+const onBroken = <SO, TO>(
+  broken: Set<IBus<SO, TO>>,
+  acquired: Map<IBus<SO, TO>, () => void>,
+  bus: IBus<SO, TO>,
+) => {
+  broken.add(bus);
+  acquired.get(bus)?.();
 };
 
 export type PoolSize = {
@@ -53,6 +61,7 @@ export class Pool<SO = any, TO = any, TC = any> implements IBusAgg<SO, TO> {
   #vars: PoolVars;
   #makeEntry: (bus: IBus<SO, TO>) => PoolEntry<SO, TO>;
   #brokenHandle: [(bus: IBus<SO, TO>) => void, (bus: IBus<SO, TO>) => void];
+  #acquired: Map<IBus<SO, TO>, () => void>;
 
   public onRequest: ShinkaOnRequest<SO, TO, IBus<SO, TO>>;
   public onDataEvent: ShinkaOnDataEvent<IBus<SO, TO>>;
@@ -74,11 +83,16 @@ export class Pool<SO = any, TO = any, TC = any> implements IBusAgg<SO, TO> {
   }: PoolProps<SO, TO, TC>) {
     this.#hub = new Hub();
     this.#scheduler = scheduler;
-    const vars: PoolVars = { actual: 0, target: 0, acquired: 0 };
+    const vars: PoolVars = { actual: 0, target: 0 };
     const broken = new Set<IBus<SO, TO>>();
+    const acquired = new Map<IBus<SO, TO>, () => void>();
+    this.#acquired = acquired;
     this.#vars = vars;
-    this.#makeEntry = (makeEntry<SO, TO>).bind(0, vars, scheduler);
-    this.#brokenHandle = [broken.add.bind(broken), broken.delete.bind(broken)];
+    this.#makeEntry = (makeEntry<SO, TO>).bind(0, scheduler, acquired);
+    this.#brokenHandle = [
+      (onBroken<SO, TO>).bind(0, broken, acquired),
+      broken.delete.bind(broken),
+    ];
 
     this.#connectProps = {
       outscope,
@@ -109,13 +123,13 @@ export class Pool<SO = any, TO = any, TC = any> implements IBusAgg<SO, TO> {
         },
       },
       ready: {
-        get: () => vars.actual - broken.size - vars.acquired,
+        get: () => vars.actual - broken.size - acquired.size,
       },
       actual: {
         get: () => vars.actual,
       },
       acquired: {
-        get: () => vars.acquired,
+        get: () => acquired.size,
       },
     });
 
@@ -160,9 +174,9 @@ export class Pool<SO = any, TO = any, TC = any> implements IBusAgg<SO, TO> {
 
   acquire = async () => {
     const { 0: bus, 1: dispose } = await this.#scheduler.get();
-    this.#vars.acquired++;
     const proxy = new BusProxy(bus, dispose);
     busProxyFR.register(proxy, proxy.dispose);
+    this.#acquired.set(bus, proxy.dispose);
     return proxy;
   };
 }

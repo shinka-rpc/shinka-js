@@ -4,7 +4,4 @@ export type Comparator = (a: AdaptiveMeta, b: AdaptiveMeta) => number;
 
 type AdaptiveOn = (meta: AdaptiveMeta) => void;
 
-export type AdaptiveAPI = {
-  push: AdaptiveOn;
-  pop: AdaptiveOn;
-};
+export type AdaptiveAPI = [push: AdaptiveOn, pop: AdaptiveOn];

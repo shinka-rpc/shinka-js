@@ -3,6 +3,7 @@ import { BTree } from "@tylerbu/sorted-btree-es6";
 import type { IScheduler, PoolEntry, IBus } from "@shinka-rpc/core";
 import type { IQueue } from "@shinka-rpc/collections";
 import { Asynq, type MaybeConstructor } from "@shinka-rpc/concurrency";
+import { sequence } from "@shinka-rpc/util";
 
 import type { AdaptiveMeta, Comparator, AdaptiveAPI } from "./types";
 import { SortedQueue } from "./sorted-queue";
@@ -15,19 +16,23 @@ type Handlers<SO, TO> = [Handler<SO, TO>, Handler<SO, TO>];
 export const adaptive = <SO, TO>(
   comparator: Comparator,
   waiters: MaybeConstructor<IQueue<any>>,
-  { push, pop }: AdaptiveAPI,
+  { 0: apiPush, 1: apiPop }: AdaptiveAPI,
 ) => {
+  const seq = sequence();
   const metaMap = new WeakMap<PoolEntry<SO, TO>, AdaptiveMeta>();
   const handlerMap = new WeakMap<PoolEntry<SO, TO>, Handlers<SO, TO>>();
-  const comparatorEntry = (a: PoolEntry<SO, TO>, b: PoolEntry<SO, TO>) =>
-    comparator(metaMap.get(a)!, metaMap.get(b)!);
+  const idxMap = new WeakMap<PoolEntry<SO, TO>, number>();
+  const comparatorEntry = (a: PoolEntry<SO, TO>, b: PoolEntry<SO, TO>) => {
+    const diff = comparator(metaMap.get(a)!, metaMap.get(b)!);
+    return diff === 0 ? idxMap.get(a)! - idxMap.get(b)! : diff;
+  };
   const btree = new BTree(undefined, comparatorEntry);
   const items = new SortedQueue(btree);
   const asynq = new Asynq({ items, waiters });
   const add = (entry: PoolEntry<SO, TO>) => {
     const meta = metaMap.get(entry)!;
-    if (meta[1] !== null) {
-      push(meta);
+    if (meta[1] !== null && entry[0].alive) {
+      apiPush(meta);
       meta[1] = null;
       asynq.push(entry);
     }
@@ -40,6 +45,7 @@ export const adaptive = <SO, TO>(
       objectAssign(meta, [0, null]);
     };
     const busAddEventListener = entry[0].addEventListener;
+    idxMap.set(entry, seq());
     metaMap.set(entry, meta);
     handlerMap.set(entry, [addHandler, rmHandler]);
     busAddEventListener("connected", addHandler);
@@ -49,7 +55,7 @@ export const adaptive = <SO, TO>(
   };
   const get = async () => {
     const entry = await asynq.pop();
-    pop(metaMap.get(entry)!);
+    apiPop(metaMap.get(entry)!);
     return entry;
   };
   const kill = async () => {
