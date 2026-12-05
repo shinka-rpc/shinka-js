@@ -23,6 +23,6 @@ img[alt="diagram"] {
   font-size: 36px;
 }
 
-.VPHomeFeatures article.box > h2 > a {
+.VPHomeFeatures .item article.box a {
   color: var(--vp-home-hero-name-color);
 }

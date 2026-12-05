@@ -15,24 +15,6 @@ hero:
     - theme: alt
       text: API Reference
       link: /api-reference
-    # - theme: alt
-    #   text: Core
-    #   link: /core
-    # - theme: alt
-    #   text: Transports
-    #   link: /transports
-    # - theme: alt
-    #   text: Serializers
-    #   link: /serializers
-    # - theme: alt
-    #   text: LiMons
-    #   link: /limons
-    # - theme: alt
-    #   text: Scenarios
-    #   link: /scenarios
-    # - theme: alt
-    #   text: Other
-    #   link: /other
 
 features:
   - title: Symmetricity
@@ -69,20 +51,21 @@ features:
     details: We provide by default
       <a href="https://www.npmjs.com/package/@shinka-rpc/serializer-json">json</a>,
       <a href="https://www.npmjs.com/package/@shinka-rpc/serializer-bson">bson</a>,
-      <a href="https://www.npmjs.com/package/@shinka-rpc/serializer-msgspec">msgspec</a> and
-      <a href="https://www.npmjs.com/package/@shinka-rpc/serializer-gzip">gzip</a>
+      <a href="https://www.npmjs.com/package/@shinka-rpc/serializer-msgspec">msgspec</a>,
+      <a href="https://www.npmjs.com/package/@shinka-rpc/serializer-gzip">gzip</a> and
+      <a href="https://www.npmjs.com/package/@shinka-rpc/serializer-base64">base64</a>
       serializers, but you are able to create your own
 
-  - title: Pluggable <a href="./limons">LiMon</a>s
+  - title: Pluggable <a href="./api-reference/limons/">LiMon</a>s
     icon: 🍋
     details: Liveness Monitors make decision about connection state. You can
       choose the best one for each case
 
-  - title: Pluggable <a href="./other/exclusive-lock.html">ExclusiveLock</a>
+  - title: Pluggable <a href="./api-reference/exclusive-lock.html">ExclusiveLock</a>
     icon: 🔒
     details: Powerful data channel management tool
 
-  - title: Pluggable <a href="./core/pool.html">pool</a> schedulers
+  - title: Pluggable <a href="./api-reference/schedulers/">schedulers</a> of the <a href="./api-reference/core/pool.html">pool</a>
     icon: 🔃
     details: You can choose pool connection rotation logic
 ---
