@@ -17,7 +17,7 @@ flowchart LR
     HUB --- B3
 ```
 
-A connection acquired from the pool is exclusively owned by the caller until it is disposed. Once released, the connection becomes available for another consumer.
+A connection acquired from the pool is exclusively owned by the caller until its proxy is disposed. The pool may also invalidate the proxy automatically when the underlying connection starts a lifecycle transition. Once released, the connection can become available for another consumer.
 
 `Pool` is primarily intended for advanced use cases and as a building block for higher-level abstractions such as [`Server`](./server.md). Most applications should not need to use it directly.
 
@@ -33,7 +33,6 @@ A pool requires an `OutScope`, a transport, and a scheduler.
 
 ```ts
 import { Pool } from "@shinka-rpc/core";
-
 const pool = new Pool({ outscope, transport, scheduler });
 ```
 
@@ -64,12 +63,11 @@ pool.size.target = 10;
 pool.size.target = 3;
 ```
 
-Increasing the target creates additional connections. Decreasing it stops connections until the actual pool size approaches the new target.
+Increasing the target creates additional connections. Decreasing it stops available connections until the actual pool size approaches the new target.
 
 Changing the target is asynchronous internally, but assigning it does not return a promise. The pool may temporarily contain more or fewer connections than requested while creation and shutdown operations are in progress.
 
 The `size` property exposes four values:
-
 | Property | Description |
 | --- | --- |
 | `target` | The requested number of connections. Can be assigned to change the pool size. |
@@ -81,7 +79,6 @@ For example:
 
 ```ts
 pool.size.target = 5;
-
 console.log(pool.size.target);
 console.log(pool.size.actual);
 console.log(pool.size.ready);
@@ -100,7 +97,6 @@ Use `acquire()` to obtain an available connection:
 
 ```ts
 const bus = await pool.acquire();
-
 await bus.request("get-data", {});
 ```
 
@@ -116,7 +112,6 @@ The recommended approach is JavaScript's explicit resource management:
 
 ```ts
 using bus = await pool.acquire();
-
 await bus.request("get-data", {});
 ```
 
@@ -126,7 +121,6 @@ The proxy can also be disposed explicitly:
 
 ```ts
 const bus = await pool.acquire();
-
 try {
   await bus.request("get-data", {});
 } finally {
@@ -134,25 +128,17 @@ try {
 }
 ```
 
-After `dispose()` has been called, the proxy can no longer be used. Its methods will throw instead of accessing the underlying connection.
+After `dispose()` has been called, the proxy can no longer be used.
 
-### Automatic disposal
-
-The pool also disposes an acquired proxy when its underlying `Bus` starts a lifecycle transition.
-
-This can happen, for example, when the connection is disconnected or restarted. The proxy becomes unusable even if the caller has not explicitly disposed it.
-
-The pool manages the connection lifecycle and makes the connection available for acquisition again after it has successfully reconnected.
-
-Consequently, callers should not assume that an acquired proxy remains valid until they explicitly release it. Operations using the proxy should account for the possibility that its underlying connection becomes unavailable.
+Its methods will throw instead of accessing the underlying connection.
 
 ## Scheduler
 
-The pool delegates connection selection and acquisition-request handling to a scheduler implementing `IScheduler`.
+The pool delegates connection selection and acquisition-request queuing to a scheduler implementing `IScheduler`.
 
-A scheduler is responsible for maintaining its own scheduling state and determining which connections can be acquired.
+The scheduler is responsible for maintaining its own scheduling structures and tracking which connections are available. The pool does not prescribe a scheduling policy or expose internal queue state.
 
-The scheduler interface is:
+The scheduler contract is:
 
 ```ts
 export type AbstractScheduler<T> = {
@@ -161,32 +147,25 @@ export type AbstractScheduler<T> = {
   get: () => Promise<T>;
   add: (value: T) => void;
 };
-
-export type IScheduler<SO, TO> = AbstractScheduler<PoolEntry<SO, TO>>;
+export type IScheduler<SO, TO> =
+  AbstractScheduler<PoolEntry<SO, TO>>;
 ```
 
-The scheduler provides four operations:
-
+The four operations have distinct responsibilities:
 | Method | Description |
 | --- | --- |
-| `new(entry)` | Registers a newly created connection with the scheduler. |
-| `kill()` | Retrieves a connection for removal from the pool. |
-| `get()` | Asynchronously retrieves an available connection for acquisition. |
-| `add(entry)` | Returns a released connection to the scheduling mechanism. |
+| `new(entry)` | Registers a newly created connection with the scheduler. Called once for each connection. |
+| `kill()` | Selects and returns a connection for removal from the pool. It may wait until an entry becomes available. |
+| `get()` | Asynchronously returns an available connection for an `acquire()` call. It waits when no connection is available. |
+| `add(entry)` | Returns a released connection to the scheduler so it can become available for another acquisition. |
 
-### Scheduler lifecycle
+`new()` and `kill()` form the scheduler's connection-lifecycle interface. They allow a scheduler to register and remove any per-connection state or event listeners it needs. `get()` and `add()` form its runtime acquisition interface.
 
-The `new()` and `kill()` methods manage the scheduler's association with individual connections.
+When the pool grows, it creates a `Bus`, creates its `PoolEntry`, and calls `scheduler.new(entry)`. When the pool shrinks, it awaits `scheduler.kill()` and then stops the returned `Bus`. Acquiring a connection calls `scheduler.get()`. Releasing its proxy invokes the entry's disposal callback, which calls `scheduler.add(entry)`.
 
-- `new()` is called once when a new connection is created. The scheduler can use it to register lifecycle event listeners and initialize its internal state.
-- `kill()` retrieves a connection selected for removal. The scheduler should release any resources associated with that connection, such as event listeners and metadata.
+`get()` must resolve only with a connection that is currently available for acquisition. A transitioning or disconnected `Bus` must never be returned to a consumer. The scheduler is responsible for keeping its own state consistent with the lifecycle events of each `Bus`.
 
-The `get()` and `add()` methods handle runtime connection allocation.
-
-- `get()` asynchronously retrieves an available connection. If no connection is available, it must wait until one becomes available.
-- `add()` returns a released connection to the scheduler.
-
-This separation allows the scheduler to manage connection lifecycle tracking independently from its runtime scheduling policy.
+See [Scheduler implementations](../schedulers/) for the schedulers provided by `@shinka-rpc/schedulers` and their individual documentation.
 
 ### PoolEntry
 
@@ -199,58 +178,15 @@ export type PoolEntry<SO, TO> = readonly [
 ];
 ```
 
-The tuple contains two elements:
-
+The tuple contains:
 | Index | Element | Description |
 | --- | --- | --- |
 | `0` | `bus` | The underlying connection. |
-| `1` | `dispose` | Callback used to release the connection back to the scheduler. |
+| `1` | `dispose` | Callback that releases the acquired proxy and returns the entry to the scheduler. |
 
-The tuple is immutable. The scheduler can inspect the underlying `Bus` and retain the entry in its internal data structures.
+The tuple is read-only. The scheduler can use the `Bus` to observe its lifecycle and can maintain additional metadata in its own data structures, but it must not modify the entry or invoke its `dispose` callback. The callback is used by the pool's `BusProxy` when the consumer releases the proxy.
 
-The `dispose` callback is managed by the pool and should not be invoked directly by the scheduler. It is used by the acquired proxy to return the connection through the scheduler's `add()` method.
-
-### Scheduling policies
-
-A scheduler can implement different scheduling policies, including:
-
-- FIFO (First In, First Out);
-- LIFO (Last In, First Out);
-- round-robin;
-- priority-based scheduling;
-- least-used scheduling;
-- load-aware scheduling;
-- weighted scheduling;
-- custom adaptive scheduling policies.
-
-A scheduler can use the order in which connections become available, their current state, or additional metadata maintained by the scheduler itself.
-
-The pool does not prescribe the internal data structures or algorithms used by a scheduler. For example, a scheduler may use an `Asynq` instance to coordinate available connections and pending acquisition requests, combined with a priority queue to select connections according to a custom policy.
-
-### Scheduler-specific metadata
-
-A scheduler may maintain additional metadata associated with individual connections.
-
-Such metadata is entirely scheduler-defined and can be stored in a `WeakMap`, a `Map`, or another internal data structure keyed by `PoolEntry`.
-
-For example, a scheduler could track the number of times a connection has been acquired:
-
-```ts
-type EntryMetadata = {
-  acquisitions: number;
-};
-
-const metadata = new WeakMap<
-  PoolEntry<any, any>,
-  EntryMetadata
->();
-```
-
-The scheduler can initialize metadata when `new()` is called and update it whenever a connection is acquired or released.
-
-Metadata can also track cumulative acquisition time, recent usage, failure history, or other information relevant to the scheduling policy.
-
-This allows schedulers to implement state-aware scheduling without extending the public `PoolEntry` structure or requiring the pool to understand scheduler-specific data.
+The scheduler is free to maintain any additional per-entry metadata it needs. Such metadata is an implementation detail of the scheduler and is not part of `PoolEntry` or the pool's public configuration.
 
 ## Requests and data events
 
@@ -283,11 +219,9 @@ Connection lifecycle events are also shared across the pool:
 pool.addEventListener("connected", (bus) => {
   console.log("Connected:", bus);
 });
-
 pool.addEventListener("disconnected", (bus) => {
   console.log("Disconnected:", bus);
 });
-
 pool.addEventListener("error", console.error);
 ```
 
@@ -301,37 +235,35 @@ An acquired `BusProxy` provides the regular bus communication API:
 
 ```ts
 using bus = await pool.acquire();
-
 await bus.request("get-data", data);
-
 bus.dataEvent("status", { state: "ready" });
-
 const latency = await bus.ping();
 ```
 
-It can also be restarted or stopped when required:
-
-```ts
-using bus = await pool.acquire();
-
-await bus.restart();
-```
-
-A lifecycle transition invalidates the acquired proxy. Therefore, after restarting or stopping the underlying connection, the proxy must not be reused.
+The proxy also exposes `start()`, `stop()`, and `restart()`. These methods operate on the underlying `Bus`, but a lifecycle transition invalidates the current proxy. For example, after calling `restart()`, the caller must not use that proxy again, even after the connection has reconnected. A later acquisition returns a new proxy.
 
 The proxy exposes:
 
 - `request()`
+
 - `dataEvent()`
+
 - `start()`
+
 - `stop()`
+
 - `restart()`
+
 - `ping()`
+
 - `exclusiveLock()`
+
 - `addEventListener()`
+
 - `removeEventListener()`
+
 - `extra`
-- `alive`
+
 - `dispose()`
 
 The communication methods operate on the specific connection acquired by the caller.
@@ -347,7 +279,6 @@ For example:
 ```ts
 pool.onRequest("message", async (data, bus) => {
   console.log("Received from peer:", data);
-
   bus.dataEvent("ack", { received: true });
 });
 ```
@@ -358,19 +289,11 @@ This distinction is important: **acquisition controls local ownership of a conne
 
 ```ts
 import { Pool } from "@shinka-rpc/core";
-
-const pool = new Pool({
-  outscope,
-  transport,
-  scheduler,
-});
-
+// `scheduler` is an IScheduler implementation from @shinka-rpc/schedulers.
+const pool = new Pool({ outscope, transport, scheduler });
 pool.size.target = 5;
-
 using bus = await pool.acquire();
-
 const result = await bus.request("get-data", { id: 42 });
-
 console.log(result);
 ```
 
@@ -379,10 +302,9 @@ When the `using` block ends, the connection is returned to the pool and can be a
 ## Configuration
 
 ```ts
-type PoolProps<SO, TO, TC> =
-  ClientProps<SO, TO, TC> & {
-    scheduler: AbstractScheduler<any>;
-  };
+type PoolProps<SO, TO, TC> = ClientProps<SO, TO, TC> & {
+  scheduler: AbstractScheduler<any>;
+};
 ```
 
 The pool accepts the connection configuration used to create its underlying buses, along with a required scheduler.
@@ -411,7 +333,7 @@ Controls how available connections are selected and how pending `acquire()` call
 
 This option is required.
 
-See [Scheduler](#scheduler) for the scheduler contract and lifecycle.
+See [Scheduler](#scheduler) for the scheduler contract and [Scheduler implementations](../schedulers/) for available implementations.
 
 ### `limon`
 
@@ -449,7 +371,7 @@ pool.acquire(): Promise<DisposableIBus<SO, TO>>
 
 The promise remains pending until a connection becomes available.
 
-The returned proxy must be disposed after use. It can also be disposed automatically if the underlying connection starts a lifecycle transition.
+The returned proxy must be disposed after use.
 
 ### `size`
 
@@ -522,10 +444,11 @@ pool.extra.someValue = value;
 
 `extra` is not interpreted by `@shinka-rpc/core`.
 
+This property is independent of any metadata a scheduler may maintain internally for individual connections.
+
 ## Pool vs. Hub
 
 Both `Pool` and `Hub` manage multiple connections, but they solve different problems.
-
 | | `Hub` | `Pool` |
 | --- | --- | --- |
 | Primary purpose | Manage connections | Reuse connections |
@@ -549,9 +472,15 @@ Most applications should use [`Client`](./client.md) for one-to-one communicatio
 Use `Pool` directly when the application needs explicit control over:
 
 - pool size;
+
 - connection acquisition;
+
 - connection reuse;
+
 - scheduling policy;
-- scheduler-specific connection metadata;
+
+- scheduler implementation and scheduling policy;
+
 - connection-level ownership;
+
 - shared request and event handlers.
