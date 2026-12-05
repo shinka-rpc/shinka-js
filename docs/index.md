@@ -52,6 +52,7 @@ features:
       <a href="https://www.npmjs.com/package/@shinka-rpc/serializer-json">json</a>,
       <a href="https://www.npmjs.com/package/@shinka-rpc/serializer-bson">bson</a>,
       <a href="https://www.npmjs.com/package/@shinka-rpc/serializer-msgspec">msgspec</a>,
+      <a href="https://www.npmjs.com/package/@shinka-rpc/serializer-yaml">YAML</a>,
       <a href="https://www.npmjs.com/package/@shinka-rpc/serializer-gzip">gzip</a> and
       <a href="https://www.npmjs.com/package/@shinka-rpc/serializer-base64">base64</a>
       serializers, but you are able to create your own

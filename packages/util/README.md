@@ -1,5 +1,7 @@
 # `@shinka-rpc/util`
 
+![minzip](https://badgen.net/bundlejs/minzip/@shinka-rpc%2Futil)
+
 A collection of small, dependency-free utilities used across the Shinka RPC ecosystem and beyond.
 
 The package provides lightweight helpers for common programming tasks, including asynchronous operations, object management, function composition, and data formatting. Each utility is independent and can be used on its own.

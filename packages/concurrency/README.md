@@ -1,5 +1,7 @@
 # `@shinka-rpc/concurrency`
 
+![minzip](https://badgen.net/bundlejs/minzip/@shinka-rpc%2Fconcurrency)
+
 A collection of reusable asynchronous primitives and synchronization tools for JavaScript and TypeScript.
 
 ## Primitives

@@ -69,7 +69,7 @@
   "allowScripts": {
     "@parcel/watcher@2.6.0": true,
     "unrs-resolver@1.12.2": true,
-    "@swc/core@1.16.22": true,
-    "nx@23.3.3": true
+    "nx@23.3.3": true,
+    "@swc/core@1.16.30": true
   }
 }

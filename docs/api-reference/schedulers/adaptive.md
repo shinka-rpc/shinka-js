@@ -15,10 +15,10 @@ const scheduler = adaptive(
   FIFO,
   [
     (meta) => {
-      meta[0] += 1;
+      meta[1] = 1;
     },
     (meta) => {
-      meta[1] = 1;
+      meta[0] += 1;
     },
   ],
 );

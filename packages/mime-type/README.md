@@ -1,5 +1,7 @@
 # `@shinka-rpc/mime-type`
 
+![minzip](https://badgen.net/bundlejs/minzip/@shinka-rpc%2Fmime-type)
+
 A lightweight collection of utilities for working with MIME media types and HTTP parameter values.
 
 The package provides RFC 9110 parameter value encoding and decoding, as well as rendering structured MIME media types into strings.

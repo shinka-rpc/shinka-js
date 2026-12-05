@@ -1,3 +1,1 @@
-export * from "./types";
-export * from "./lifo";
-export * from "./fifo";
+export * from "./linked-list";
