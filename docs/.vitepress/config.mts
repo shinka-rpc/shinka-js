@@ -91,11 +91,11 @@ const config = defineConfig({
             link: "/api-reference/integrations/",
             activeMatch: "^/api-reference/integrations/",
           },
-          // {
-          //   text: "Schedulers",
-          //   link: "/api-reference/schedulers/",
-          //   activeMatch: "^/api-reference/schedulers/",
-          // },
+          {
+            text: "Schedulers",
+            link: "/api-reference/schedulers/",
+            activeMatch: "^/api-reference/schedulers/",
+          },
           {
             text: "Collections",
             link: "/api-reference/collections",
@@ -276,11 +276,24 @@ const config = defineConfig({
                 },
               ],
             },
-            // {
-            //   text: "Schedulers",
-            //   link: "/api-reference/schedulers/",
-            //   // items: [],
-            // },
+            {
+              text: "Schedulers",
+              link: "/api-reference/schedulers/",
+              items: [
+                {
+                  text: "Scheduling Algorithms",
+                  link: "/api-reference/schedulers/algorithms",
+                },
+                {
+                  text: "Queue-based Schedulers",
+                  link: "/api-reference/schedulers/queue-based",
+                },
+                {
+                  text: "Adaptive Schedulers",
+                  link: "/api-reference/schedulers/adaptive",
+                },
+              ],
+            },
             {
               text: "Collections",
               link: "/api-reference/collections",

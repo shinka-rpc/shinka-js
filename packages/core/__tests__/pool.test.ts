@@ -3,7 +3,7 @@
 import { expect, test } from "@jest/globals";
 import testOutScope from "../../outscope/src/tests";
 import { sequence, sleep } from "../../util";
-import { roundRobin, leastUsed, leastBusy } from "../../schedulers";
+import { roundRobin, leastUsed, leastTimeWorked } from "../../schedulers";
 import {
   Server,
   Pool,
@@ -346,7 +346,7 @@ test("pool", async () => {
 });
 
 test("pool-adaptive", async () => {
-  for (const createScheduler of [roundRobin, leastUsed, leastBusy]) {
+  for (const createScheduler of [roundRobin, leastUsed, leastTimeWorked]) {
     const results: Record<string, any>[] = [];
     const busSeq = sequence();
     const clientSeq = sequence();

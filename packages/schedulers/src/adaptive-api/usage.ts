@@ -1,11 +1,11 @@
-import type { AdaptiveAPI } from "../types";
+import type { AdaptiveAPI } from "../adaptive";
 
 const api: AdaptiveAPI = [
   (meta) => {
-    meta[0] += 1;
+    meta[1] = 1;
   },
   (meta) => {
-    meta[1] = 1;
+    meta[0] += 1;
   },
 ];
 

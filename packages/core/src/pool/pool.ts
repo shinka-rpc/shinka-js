@@ -6,10 +6,10 @@ import { defaultSerializerRoot } from "../defaults";
 import { setupHandlerRegistries } from "../shinka";
 import { BusProxy } from "./bus-proxy";
 import { busProxyFR } from "./const";
-import type { AbstractScheduler, IScheduler, PoolEntry } from "./types";
+import type { IScheduler, PoolEntry } from "./types";
 
 export type PoolProps<SO, TO, TC> = ClientProps<SO, TO, TC> & {
-  scheduler: AbstractScheduler<any>; // any is used for practical reason
+  scheduler: IScheduler<SO, TO>;
 };
 
 type PoolVars = {

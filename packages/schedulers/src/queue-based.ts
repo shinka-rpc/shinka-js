@@ -3,7 +3,7 @@ import type { Asynq } from "@shinka-rpc/concurrency";
 
 const { freeze: objectFreeze } = Object;
 
-export const queueBase = <SO, TO>(q: Asynq<PoolEntry<SO, TO>>) => {
+export const queueBased = <SO, TO>(q: Asynq<PoolEntry<SO, TO>>) => {
   const enqueued = new WeakSet<PoolEntry<SO, TO>>();
   const recycleMap = new WeakMap<PoolEntry<SO, TO>[0], () => void>();
   const { push: qPush, pop: qPop } = q;

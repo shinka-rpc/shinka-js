@@ -16,7 +16,7 @@ type Handlers<SO, TO> = [Handler<SO, TO>, Handler<SO, TO>];
 export const adaptive = <SO, TO>(
   comparator: Comparator,
   waiters: MaybeConstructor<IQueue<any>>,
-  { 0: apiPush, 1: apiPop }: AdaptiveAPI,
+  { 0: onAcquire, 1: onRelease }: AdaptiveAPI,
 ) => {
   const seq = sequence();
   const metaMap = new WeakMap<PoolEntry<SO, TO>, AdaptiveMeta>();
@@ -32,7 +32,7 @@ export const adaptive = <SO, TO>(
   const add = (entry: PoolEntry<SO, TO>) => {
     const meta = metaMap.get(entry)!;
     if (meta[1] !== null && entry[0].alive) {
-      apiPush(meta);
+      onRelease(meta);
       meta[1] = null;
       asynq.push(entry);
     }
@@ -55,7 +55,7 @@ export const adaptive = <SO, TO>(
   };
   const get = async () => {
     const entry = await asynq.pop();
-    apiPop(metaMap.get(entry)!);
+    onAcquire(metaMap.get(entry)!);
     return entry;
   };
   const kill = async () => {
