@@ -5,6 +5,7 @@ export const sharedWorkerServer = ((shinkaOn, connect, eventListeners) => {
   const swEventHandler = (connectEvent: Event) => {
     const port = (connectEvent as any as MessageEvent)
       .source as any as MessagePort;
+    port.start();
     const close = async () => port.close();
     connect((thisArg, onRawData, onClosed, opts) => {
       if (opts.mode === "not-serialized") throw new Error("invalid mode");

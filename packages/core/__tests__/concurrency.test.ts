@@ -1,5 +1,5 @@
 import { expect, test } from "@jest/globals";
-import { makeSlowTransport, cropSeq } from "./util-concurrency";
+import { makeSlowTransport } from "./util-concurrency";
 import { sleep } from "../../util";
 
 test("concurrency-client", async () => {
