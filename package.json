@@ -55,7 +55,7 @@
     "@jest/globals": "^30",
     "@swc/jest": "^0.2",
     "jest": "^30",
-    "nx": "^23",
+    "nx": "^24",
     "typescript": "^7",
     "vitepress": "next",
     "vitepress-plugin-mermaid": "^2"
@@ -64,12 +64,15 @@
     "vitepress-plugin-mermaid": {
       "vitepress": "$vitepress",
       "mermaid": "^12"
+    },
+    "nx": {
+      "typescript": "$typescript"
     }
   },
   "allowScripts": {
     "@parcel/watcher@2.6.0": true,
     "unrs-resolver@1.12.2": true,
-    "nx@23.3.3": true,
-    "@swc/core@1.16.30": true
+    "@swc/core@1.16.30": true,
+    "nx@24.1.1": true
   }
 }
