@@ -28,7 +28,7 @@ It is supported by the main communication abstractions of `@shinka-rpc/core`:
 Its type is:
 
 ```ts
-export type OnContext<SO, TO, TC> = (
+export type OnTransportContext<SO, TO, TC> = (
   ctx: TC,
   thisArg: IBus<SO, TO>,
 ) => void;
