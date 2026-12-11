@@ -1,4 +1,4 @@
-# `Hub`
+# Hub
 
 `Hub` is a low-level container for multiple [`Bus`](./bus.md) instances.
 
@@ -23,9 +23,9 @@ flowchart TD
 
 The `Hub` does not replace these `Bus` instances. Each connection remains an independent `Bus`.
 
-::: tip This distinction is important:
-`Bus` represents a connection. `Hub` represents a group of connections.
-:::
+> **This distinction is important:**
+>
+> `Bus` represents a connection. `Hub` represents a group of connections.
 
 ## Shared handlers
 
@@ -94,6 +94,8 @@ This allows every connection to have its own:
 - liveness monitor;
 - exclusive-lock implementation;
 - response timeout;
+- transport context callback;
+- establishment callback;
 - other connection-specific configuration.
 
 `create()` is synchronous. It constructs and registers the `Bus`, but does not start it.
@@ -117,6 +119,62 @@ bus.dataEvent("notification", {
 ```
 
 The `Hub` does not proxy or abstract away the `Bus` API.
+
+### Connection initialization callbacks
+
+Since `Hub.create()` accepts the configuration used to construct a `Bus`, it also supports the `onTransportContext` and `onEstablish` callbacks.
+
+These callbacks belong to the individual connection, not to the `Hub` itself.
+
+#### `onTransportContext`
+
+An optional synchronous callback that provides access to the transport context and the associated `IBus` instance.
+
+```ts
+const bus = hub.create({
+  outscope,
+  transport,
+  serializer,
+
+  onTransportContext: (ctx, bus) => {
+    // Access transport-specific context and metadata.
+  },
+});
+```
+
+It is invoked immediately after the transport and serializer readiness hooks (`onReadyTransport` and `onReadySerializer`) have been called.
+
+Its purpose is to synchronously retrieve transport-specific metadata and capabilities.
+
+The callback is invoked on every transport initialization, including subsequent initializations after a restart.
+
+See [Transport Context](./transport-context.md) for additional details.
+
+#### `onEstablish`
+
+An optional asynchronous callback invoked at the final stage of connection startup, immediately before the connection is registered in `outscope`.
+
+```ts
+const bus = hub.create({
+  outscope,
+  transport,
+  serializer,
+
+  onEstablish: async (bus) => {
+    await bus.request("authorize", credentials);
+  },
+});
+```
+
+The callback can use the `Bus` messaging API to perform an application-level handshake, authorization, or other connection preparation.
+
+At this point, the `Bus` is already capable of sending and receiving requests and data events. However, its lifecycle state is still `STARTING`, and `bus.alive` is still `false`.
+
+The callback is awaited before startup can complete. If it throws an error or returns a rejected promise, startup fails and the normal failed-start cleanup procedure is performed.
+
+Each `Bus` executes its own `onEstablish` callback independently. A failed establishment therefore affects the startup of that particular connection, not the lifecycle of the `Hub` or other buses it owns.
+
+The callback is invoked on every transport initialization, including subsequent initializations after a restart. This makes it suitable for repeating authorization or other connection-specific preparation whenever a new connection is established.
 
 ## Connection ownership
 
@@ -145,6 +203,8 @@ console.log(hub.size); // 0
 ```
 
 The hub automatically updates its collection as buses transition through their lifecycle. The caller does not need to manually register or unregister connections.
+
+A bus whose startup fails, including a failure in `onEstablish`, is removed from the active collection when its failed-start cleanup completes.
 
 ### Checking ownership
 

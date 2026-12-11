@@ -39,7 +39,8 @@ import type {
   NB_FIFOEntry,
   NBThisArgSetVars,
   BusHandlerThisArg,
-  CompleteFn,
+  OnTransportContext,
+  OnEstablish,
   OutScope,
   AbortFn,
 } from "../types";
@@ -122,7 +123,8 @@ export class Bus<SO, TO, TC> implements IBus<SO, TO> {
   #onTerminated: () => void;
   #resetStatesQueue: IQueue<() => void>;
   #resetBye: () => void;
-  #complete: CompleteFn<SO, TO, TC>;
+  #onTransportContext: OnTransportContext<SO, TO, TC>;
+  #onEstablish: OnEstablish<SO, TO>;
   #dispatchError: (error: any) => void;
   #getState: () => BusState;
 
@@ -142,7 +144,8 @@ export class Bus<SO, TO, TC> implements IBus<SO, TO> {
     eventListeners: ShinkaEventListeners<IBus<SO, TO>>,
     exclusiveLockInstance = defaultExclusiveLock,
     responseTimeout = defaultRequestTimeout,
-    complete: CompleteFn<SO, TO, TC> = dummy,
+    onTransportContext: OnTransportContext<SO, TO, TC> = dummy,
+    onEstablish: OnEstablish<SO, TO> = dummy,
   ) {
     this.#outscope = outscope;
     const { 0: transportRegistries, 1: transportFactory } = transportRF;
@@ -413,7 +416,8 @@ export class Bus<SO, TO, TC> implements IBus<SO, TO> {
       this.stop,
     );
 
-    this.#complete = complete;
+    this.#onTransportContext = onTransportContext;
+    this.#onEstablish = onEstablish;
 
     this.request = userShinka.request;
     this.dataEvent = userShinka.dataEvent;
@@ -492,70 +496,80 @@ export class Bus<SO, TO, TC> implements IBus<SO, TO> {
 
         this.#sendDelegate.set(send);
 
+        if (instruction.bye) this.#vars.bye = 1;
+        this.#vars.closed = 0;
+
         try {
           if (onReadyTransport) await onReadyTransport();
           if (onReadySerializer) await onReadySerializer();
-
-          this.#complete(transportCtx, this);
-
-          const limonInstance =
-            this.#sta.limon && this.#sta.limon.factory(this.#sta.limon.TA);
-          if (limonInstance) {
-            const { start: limonInstanceStart, stop: limonInstanceStop } =
-              limonInstance;
-            if (limonInstanceStart)
-              try {
-                await limonInstanceStart();
-                if (limonInstanceStop)
-                  this.#limonStopDelegate.set(limonInstanceStop);
-              } catch (e4) {
-                error = e4;
-                dispatchError(e4);
-                e4 = dummy; // sentinel. Why not?
-                if (limonInstanceStop) {
-                  try {
-                    limonInstanceStop();
-                  } catch (e) {
-                    dispatchError(e);
-                  }
-                }
-                throw e4;
-              }
-          }
-
-          this.#sta.nb.TA.lock.start(this.#sta.nb.TA);
-
-          if (instruction.hi && !this.#lastDataAt.sent) {
-            // send doesn't throw but dispatchError
-            busEvents.heartbeat(this.#sta.bus.shinka.dataEvent);
-          }
-
-          if (instruction.bye) this.#vars.bye = 1;
-          this.#vars.closed = 0;
-
-          const onOutScope = instruction.bye
-            ? gracefulShutdown.bind(
-                0,
-                this.#sta.bus.shinka.dataEvent,
-                this.#resetBye,
-                this.stop,
-              )
-            : this.stop;
+          this.#onTransportContext(transportCtx, this);
 
           try {
-            this.#outscope.add(this.#onOutScopeDelegate.call);
-            this.#onOutScopeDelegate.set(onOutScope);
+            if (this.#sta.limon) {
+              const { start: limonInstanceStart, stop: limonInstanceStop } =
+                this.#sta.limon.factory(this.#sta.limon.TA);
+              if (limonInstanceStop)
+                this.#limonStopDelegate.set(limonInstanceStop);
+              if (limonInstanceStart) await limonInstanceStart();
+            }
+
+            try {
+              this.#sta.nb.TA.lock.start(this.#sta.nb.TA);
+
+              await this.#onEstablish(this);
+
+              if (instruction.hi && !this.#lastDataAt.sent) {
+                // send doesn't throw but dispatchError
+                busEvents.heartbeat(this.#sta.bus.shinka.dataEvent);
+              }
+
+              const onOutScope = instruction.bye
+                ? gracefulShutdown.bind(
+                    0,
+                    this.#sta.bus.shinka.dataEvent,
+                    this.#resetBye,
+                    this.stop,
+                  )
+                : this.stop;
+
+              try {
+                this.#outscope.add(this.#onOutScopeDelegate.call);
+                this.#onOutScopeDelegate.set(onOutScope);
+              } catch (e7) {
+                // outscope
+                if (e7 !== dummy) {
+                  dispatchError(e7);
+                  error = e7;
+                  e7 = dummy;
+                }
+                try {
+                  this.#outscope.remove(this.#onOutScopeDelegate.call);
+                } catch (e) {
+                  dispatchError(e);
+                }
+                throw e7;
+              }
+            } catch (e5) {
+              // lock
+              if (e5 !== dummy) {
+                dispatchError(e5);
+                error = e5;
+                e5 = dummy;
+              }
+
+              try {
+                this.#sta.nb.TA.lock.stop(this.#sta.nb.TA);
+              } catch (e) {
+                dispatchError(e);
+              }
+              throw e5;
+            }
           } catch (e4) {
-            // outscope
+            // limon-init
             if (e4 !== dummy) {
               dispatchError(e4);
               error = e4;
               e4 = dummy;
-            }
-            try {
-              this.#outscope.remove(this.#onOutScopeDelegate.call);
-            } catch (e) {
-              dispatchError(e);
             }
             try {
               this.#limonStopDelegate.call();
@@ -565,7 +579,7 @@ export class Bus<SO, TO, TC> implements IBus<SO, TO> {
             throw e4;
           }
         } catch (e3) {
-          // onReady + limon-init
+          // onReady
           if (e3 !== dummy) {
             dispatchError(e3);
             error = e3;

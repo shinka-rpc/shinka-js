@@ -14,9 +14,9 @@ For example:
 - A browser extension transport may expose the `chrome.runtime.Port` instance, allowing access to additional Chrome Extensions API capabilities.
 - Some transports may have no useful context to expose.
 
-## The `complete` callback
+## The `OnTransportContext` callback
 
-The `complete` callback provides access to the transport context and the `IBus` instance associated with it.
+The `OnTransportContext` callback provides access to the transport context and the `IBus` instance associated with it.
 
 It is supported by the main communication abstractions of `@shinka-rpc/core`:
 
@@ -28,7 +28,7 @@ It is supported by the main communication abstractions of `@shinka-rpc/core`:
 Its type is:
 
 ```ts
-export type CompleteFn<SO, TO, TC> = (
+export type OnContext<SO, TO, TC> = (
   ctx: TC,
   thisArg: IBus<SO, TO>,
 ) => void;
@@ -49,9 +49,9 @@ A transport context belongs to a particular transport initialization. When the t
 
 Transport implementations should provide a context associated with the individual transport instance whenever such a context exists. Reusing a context across transport initializations should generally be avoided.
 
-The `complete` callback is invoked on every transport initialization.
+The `OnTransportContext` callback is invoked on every transport initialization.
 
-For example, when a `Client` is restarted, its transport is initialized again and `complete` receives the context associated with the new initialization.
+For example, when a `Client` is restarted, its transport is initialized again and `OnTransportContext` receives the context associated with the new initialization.
 
 Consequently, applications should not assume that the context remains the same across restarts.
 

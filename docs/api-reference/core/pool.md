@@ -33,6 +33,7 @@ A pool requires an `OutScope`, a transport, and a scheduler.
 
 ```ts
 import { Pool } from "@shinka-rpc/core";
+
 const pool = new Pool({ outscope, transport, scheduler });
 ```
 
@@ -68,6 +69,7 @@ Increasing the target creates additional connections. Decreasing it stops availa
 Changing the target is asynchronous internally, but assigning it does not return a promise. The pool may temporarily contain more or fewer connections than requested while creation and shutdown operations are in progress.
 
 The `size` property exposes four values:
+
 | Property | Description |
 | --- | --- |
 | `target` | The requested number of connections. Can be assigned to change the pool size. |
@@ -79,6 +81,7 @@ For example:
 
 ```ts
 pool.size.target = 5;
+
 console.log(pool.size.target);
 console.log(pool.size.actual);
 console.log(pool.size.ready);
@@ -97,6 +100,7 @@ Use `acquire()` to obtain an available connection:
 
 ```ts
 const bus = await pool.acquire();
+
 await bus.request("get-data", {});
 ```
 
@@ -112,6 +116,7 @@ The recommended approach is JavaScript's explicit resource management:
 
 ```ts
 using bus = await pool.acquire();
+
 await bus.request("get-data", {});
 ```
 
@@ -121,6 +126,7 @@ The proxy can also be disposed explicitly:
 
 ```ts
 const bus = await pool.acquire();
+
 try {
   await bus.request("get-data", {});
 } finally {
@@ -142,28 +148,30 @@ The scheduler contract is:
 
 ```ts
 export type AbstractScheduler<T> = {
-  new: (value: T) => void;
-  kill: () => Promise<T>;
-  get: () => Promise<T>;
-  add: (value: T) => void;
+  new(value: T): void;
+  kill(): Promise<T>;
+  get(): Promise<T>;
+  add(value: T): void;
 };
+
 export type IScheduler<SO, TO> =
   AbstractScheduler<PoolEntry<SO, TO>>;
 ```
 
 The four operations have distinct responsibilities:
+
 | Method | Description |
 | --- | --- |
 | `new(entry)` | Registers a newly created connection with the scheduler. Called once for each connection. |
 | `kill()` | Selects and returns a connection for removal from the pool. It may wait until an entry becomes available. |
-| `get()` | Asynchronously returns an available connection for an `acquire()` call. It waits when no connection is available. |
+| `get()` | Asynchronously returns a working connection for an `acquire()` call. It waits when no connection is available. |
 | `add(entry)` | Returns a released connection to the scheduler so it can become available for another acquisition. |
 
 `new()` and `kill()` form the scheduler's connection-lifecycle interface. They allow a scheduler to register and remove any per-connection state or event listeners it needs. `get()` and `add()` form its runtime acquisition interface.
 
 When the pool grows, it creates a `Bus`, creates its `PoolEntry`, and calls `scheduler.new(entry)`. When the pool shrinks, it awaits `scheduler.kill()` and then stops the returned `Bus`. Acquiring a connection calls `scheduler.get()`. Releasing its proxy invokes the entry's disposal callback, which calls `scheduler.add(entry)`.
 
-`get()` must resolve only with a connection that is currently available for acquisition. A transitioning or disconnected `Bus` must never be returned to a consumer. The scheduler is responsible for keeping its own state consistent with the lifecycle events of each `Bus`.
+**`get()` must resolve only with a working connection that is ready for acquisition.** It must not return a candidate that still needs to be checked or whose lifecycle transition has not completed. A transitioning or disconnected `Bus` must never be returned to a consumer. The scheduler is responsible for keeping its own state consistent with the lifecycle events of each `Bus`.
 
 See [Scheduler implementations](../schedulers/) for the schedulers provided by `@shinka-rpc/schedulers` and their individual documentation.
 
@@ -179,6 +187,7 @@ export type PoolEntry<SO, TO> = readonly [
 ```
 
 The tuple contains:
+
 | Index | Element | Description |
 | --- | --- | --- |
 | `0` | `bus` | The underlying connection. |
@@ -209,7 +218,7 @@ pool.onDataEvent("message", (data, bus) => {
 });
 ```
 
-Handlers are shared by all connections managed by the pool.
+Handlers are shared by all connections managed by the pool. They are registered independently of individual connections and are available before the first `Bus` is created.
 
 ## Connection events
 
@@ -219,9 +228,11 @@ Connection lifecycle events are also shared across the pool:
 pool.addEventListener("connected", (bus) => {
   console.log("Connected:", bus);
 });
+
 pool.addEventListener("disconnected", (bus) => {
   console.log("Disconnected:", bus);
 });
+
 pool.addEventListener("error", console.error);
 ```
 
@@ -235,8 +246,10 @@ An acquired `BusProxy` provides the regular bus communication API:
 
 ```ts
 using bus = await pool.acquire();
+
 await bus.request("get-data", data);
 bus.dataEvent("status", { state: "ready" });
+
 const latency = await bus.ping();
 ```
 
@@ -245,25 +258,15 @@ The proxy also exposes `start()`, `stop()`, and `restart()`. These methods opera
 The proxy exposes:
 
 - `request()`
-
 - `dataEvent()`
-
 - `start()`
-
 - `stop()`
-
 - `restart()`
-
 - `ping()`
-
 - `exclusiveLock()`
-
 - `addEventListener()`
-
 - `removeEventListener()`
-
 - `extra`
-
 - `dispose()`
 
 The communication methods operate on the specific connection acquired by the caller.
@@ -279,6 +282,7 @@ For example:
 ```ts
 pool.onRequest("message", async (data, bus) => {
   console.log("Received from peer:", data);
+
   bus.dataEvent("ack", { received: true });
 });
 ```
@@ -289,11 +293,16 @@ This distinction is important: **acquisition controls local ownership of a conne
 
 ```ts
 import { Pool } from "@shinka-rpc/core";
+
 // `scheduler` is an IScheduler implementation from @shinka-rpc/schedulers.
 const pool = new Pool({ outscope, transport, scheduler });
+
 pool.size.target = 5;
+
 using bus = await pool.acquire();
+
 const result = await bus.request("get-data", { id: 42 });
+
 console.log(result);
 ```
 
@@ -353,11 +362,29 @@ Specifies the default request timeout for connections created by the pool.
 
 If omitted, the package default is used.
 
-### `complete`
+### `onTransportContext`
 
 Optional callback forwarded to the `Bus` instances created by the pool.
 
+It is invoked synchronously after the transport and serializer readiness hooks have been called.
+
 See [Transport Context](./transport-context.md) for the callback signature, invocation timing, and context lifetime.
+
+### `onEstablish`
+
+Optional asynchronous callback forwarded to the `Bus` instances created by the pool.
+
+It is invoked as the final startup stage, immediately before the `Bus` is registered in the `OutScope`. At this point, the connection can already exchange requests and data events, even though its lifecycle state is still `STARTING` and `bus.alive` is `false`.
+
+This callback can be used to perform an application-level handshake, such as authentication or authorization, before the connection becomes fully established.
+
+The pool's shared request and data-event handlers are available during this callback, including handlers registered before the first `Bus` is created. Therefore, a handshake can use the regular `Bus` communication API and the pool's shared handlers.
+
+If the callback throws or its returned promise rejects, startup fails and the normal `Bus` startup cleanup is performed. The connection is not made available for acquisition.
+
+The callback is invoked for every transport initialization, including when a connection is restarted.
+
+See [Bus](./bus.md) for the startup lifecycle and callback details.
 
 ## API
 
@@ -449,6 +476,7 @@ This property is independent of any metadata a scheduler may maintain internally
 ## Pool vs. Hub
 
 Both `Pool` and `Hub` manage multiple connections, but they solve different problems.
+
 | | `Hub` | `Pool` |
 | --- | --- | --- |
 | Primary purpose | Manage connections | Reuse connections |
@@ -472,15 +500,9 @@ Most applications should use [`Client`](./client.md) for one-to-one communicatio
 Use `Pool` directly when the application needs explicit control over:
 
 - pool size;
-
 - connection acquisition;
-
 - connection reuse;
-
 - scheduling policy;
-
-- scheduler implementation and scheduling policy;
-
+- scheduler implementation;
 - connection-level ownership;
-
 - shared request and event handlers.

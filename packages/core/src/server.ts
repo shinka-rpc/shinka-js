@@ -128,7 +128,8 @@ export class Server<SO = any, TO = any, TC = any> implements IBusAgg<SO, TO> {
     limon = null,
     responseTimeout,
     lock = defaultExclusiveLock,
-    complete,
+    onTransportContext,
+    onEstablish,
   }: ServerOptions<SO, TO, TC>) {
     const eventListeners = createServerEventListeners();
     this.#eventListeners = eventListeners;
@@ -160,7 +161,8 @@ export class Server<SO = any, TO = any, TC = any> implements IBusAgg<SO, TO> {
     const baseProps: Omit<BusProps<SO, TO, TC>, "transport"> = {
       outscope,
       serializer: setupHandlerRegistries(serializerRoot),
-      complete,
+      onTransportContext,
+      onEstablish,
       limon: limon && setupHandlerRegistries(limon),
       lock,
       responseTimeout,

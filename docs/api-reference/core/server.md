@@ -113,7 +113,8 @@ new Server({
   limon,
   responseTimeout,
   lock,
-  complete,
+  onTransportContext,
+  onEstablish,
 });
 ```
 
@@ -193,11 +194,29 @@ The default implementation is used when omitted.
 
 See the [exclusive lock documentation](../exclusive-lock.md).
 
-### `complete`
+### `onTransportContext`
 
 Optional callback forwarded to the `Bus` instances created by the server.
 
+It is invoked synchronously after the transport and serializer readiness hooks have been called.
+
 See [Transport Context](./transport-context.md) for the callback signature, invocation timing, and context lifetime.
+
+### `onEstablish`
+
+Optional asynchronous callback forwarded to the `Bus` instances created by the server.
+
+It is invoked as the final startup stage, immediately before the `Bus` is registered in the `OutScope`. At this point, the connection can already exchange requests and data events, even though its lifecycle state is still `STARTING` and `bus.alive` is `false`.
+
+This callback can be used to perform an application-level handshake, such as authentication or authorization, before the connection becomes fully established.
+
+The server's shared request and data-event handlers are available during this callback. They are registered independently of individual connections, so a handshake can use the regular `Bus` communication API and the server's shared handlers.
+
+If the callback throws or its returned promise rejects, startup fails and the normal `Bus` startup cleanup is performed. The connection is not made available as an established connection.
+
+The callback is invoked for every transport initialization, including when a connection is restarted.
+
+See [Bus](./bus.md) for the startup lifecycle and callback details.
 
 ## Request handlers
 
@@ -373,8 +392,7 @@ They describe the lifecycle of the **server itself**, rather than individual con
 
 The `enabled` event is emitted only after a successful startup transition.
 
-If startup fails, the server returns to the stopped state, performs cleanup,
-and emits `disabled` after the cleanup completes.
+If startup fails, the server returns to the stopped state, performs cleanup, and emits `disabled` after the cleanup completes.
 
 ### `enabling`
 

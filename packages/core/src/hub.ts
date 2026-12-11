@@ -49,7 +49,8 @@ export class Hub<SO = any, TO = any, TC = any> implements IBusAgg<SO, TO> {
     serializer,
     limon = null,
     responseTimeout,
-    complete,
+    onTransportContext,
+    onEstablish,
   }: BusProps<SO, TO, TC>) => {
     const { 0: boundAdd, 1: boundRm, 2: boundAllAdd } = this.#bound,
       bus = new Bus<SO, TO, TC>(
@@ -61,7 +62,8 @@ export class Hub<SO = any, TO = any, TC = any> implements IBusAgg<SO, TO> {
         this.#eventListeners,
         lock,
         responseTimeout,
-        complete,
+        onTransportContext,
+        onEstablish,
       ),
       busAddEventListener = bus.addEventListener;
 

@@ -298,7 +298,8 @@ The configuration includes:
 | `limon` | No | Configures optional liveness monitoring. |
 | `lock` | No | Configures exclusive-channel coordination. |
 | `responseTimeout` | No | Configures the default response timeout. |
-| `complete` | No | Provides access to the transport context after transport and serializer initialization. |
+| `onTransportContext` | No | Provides access to the transport context after transport and serializer readiness hooks. |
+| `onEstablish` | No | Performs asynchronous connection preparation before registration in `outscope`. |
 
 ### `outscope`
 
@@ -346,15 +347,45 @@ Specifies the default timeout used for requests that require a response.
 
 If omitted, the package default is used. Individual requests can override this value through their request metadata.
 
-### `complete`
+### `onTransportContext`
 
-An optional callback that provides access to the transport context and the associated `IBus` instance.
+An optional synchronous callback that provides access to the transport context and the associated `IBus` instance.
 
-It is invoked after transport and serializer initialization has completed, but before LiMon initialization.
+```ts
+onTransportContext: (ctx, bus) => {
+  // Access transport-specific context and metadata.
+}
+```
 
-The callback is invoked on every transport initialization, including subsequent initializations after a restart.
+It is invoked immediately after the transport and serializer readiness hooks (`onReadyTransport` and `onReadySerializer`) have been called.
+
+The callback is intended for synchronously retrieving transport-specific metadata and capabilities.
+
+It is invoked on every transport initialization, including subsequent initializations after a restart.
 
 See [Transport Context](./transport-context.md) for its signature, invocation order, context lifetime, and transport-specific behavior.
+
+### `onEstablish`
+
+An optional asynchronous callback invoked at the final stage of connection startup, immediately before the connection is registered in `outscope`.
+
+```ts
+onEstablish: async (bus) => {
+  await bus.request("authorize", credentials);
+}
+```
+
+The callback receives the `IBus` instance and can use its messaging API to perform an application-level handshake, authorization, or other connection preparation.
+
+At this point, the `Bus` is already capable of sending and receiving requests and data events. However, its lifecycle state is still `STARTING`, and `bus.alive` is still `false`.
+
+This distinction is intentional: `alive` indicates that the `Bus` has completed its lifecycle startup, not merely that its messaging facilities are operational.
+
+The callback is awaited before startup can complete. If it throws an error or returns a rejected promise, startup fails and the normal failed-start cleanup procedure is performed.
+
+Consequently, a `Client` does not emit `connected` or become fully established until `onEstablish` has completed successfully.
+
+The callback is invoked on every transport initialization, including subsequent initializations after a restart. This makes it suitable for repeating authorization or other connection-specific preparation whenever a new connection is established.
 
 ## Additional data
 

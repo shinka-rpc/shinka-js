@@ -79,7 +79,8 @@ export class Pool<SO = any, TO = any, TC = any> implements IBusAgg<SO, TO> {
     limon = null,
     lock,
     responseTimeout,
-    complete,
+    onTransportContext,
+    onEstablish,
   }: PoolProps<SO, TO, TC>) {
     this.#hub = new Hub();
     this.#scheduler = scheduler;
@@ -101,7 +102,8 @@ export class Pool<SO = any, TO = any, TC = any> implements IBusAgg<SO, TO> {
       limon: limon && setupHandlerRegistries(limon),
       transport: setupHandlerRegistries(transport),
       serializer: setupHandlerRegistries(serializer),
-      complete,
+      onTransportContext,
+      onEstablish,
     };
 
     this.onDataEvent = this.#hub.onDataEvent;

@@ -18,7 +18,8 @@ export class Client<SO = any, TO = any, TC = any> extends Bus<SO, TO, TC> {
     lock = defaultExclusiveLock,
     limon = null,
     responseTimeout,
-    complete,
+    onTransportContext,
+    onEstablish,
   }: ClientProps<SO, TO, TC>) {
     const transportRF = setupHandlerRegistries(transport);
     const serializerRF = setupHandlerRegistries(serializer);
@@ -34,7 +35,8 @@ export class Client<SO = any, TO = any, TC = any> extends Bus<SO, TO, TC> {
       eventListeners,
       lock,
       responseTimeout,
-      complete,
+      onTransportContext,
+      onEstablish,
     );
     this.onRequest = userRegistries.onRequest;
     this.onDataEvent = userRegistries.onDataEvent;

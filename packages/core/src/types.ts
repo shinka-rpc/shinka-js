@@ -411,7 +411,11 @@ export type ShinkaAndThisArgAll<SO, TO, NBS> = {
     | null;
 };
 
-export type CompleteFn<SO, TO, TC> = (ctx: TC, thisArg: IBus<SO, TO>) => void;
+export type OnTransportContext<SO, TO, TC> = (
+  ctx: TC,
+  thisArg: IBus<SO, TO>,
+) => void;
+export type OnEstablish<SO, TO> = (bus: IBus<SO, TO>) => void | Promise<void>;
 
 // Synthetic
 export type BusProps<SO, TO, TC> = {
@@ -421,7 +425,8 @@ export type BusProps<SO, TO, TC> = {
   serializer: SerializerRF<SO, TO, any>;
   limon?: LiMonRF<SO, TO, any> | null;
   responseTimeout?: number;
-  complete?: CompleteFn<SO, TO, TC>;
+  onTransportContext?: OnTransportContext<SO, TO, TC>;
+  onEstablish?: OnEstablish<SO, TO>;
 };
 
 export type BaseAggregatorProps<SO, TO, TC> = {
@@ -430,7 +435,8 @@ export type BaseAggregatorProps<SO, TO, TC> = {
   serializer?: SerializerRoot<SO, TO, any>;
   limon?: LiMon<SO, TO, any> | null;
   responseTimeout?: number;
-  complete?: CompleteFn<SO, TO, TC>;
+  onTransportContext?: OnTransportContext<SO, TO, TC>;
+  onEstablish?: OnEstablish<SO, TO>;
 };
 
 export type ClientProps<SO, TO, TC> = BaseAggregatorProps<SO, TO, TC> & {

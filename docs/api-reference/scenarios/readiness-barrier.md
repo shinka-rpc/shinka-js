@@ -1,47 +1,35 @@
 # `readinessBarrier`
 
-`readinessBarrier` creates a reusable asynchronous barrier that represents the
-readiness of an `IBus`.
+`readinessBarrier` creates a reusable asynchronous barrier that represents the readiness of an `IBus`.
 
-A bus being connected does not necessarily mean it is ready for use. The
-application may need to authenticate, refresh credentials, or perform other
-connection-specific initialization before sending requests.
+A bus being connected does not necessarily mean it is ready for use. The application may need to authenticate, refresh credentials, or perform other connection-specific initialization before the bus becomes available.
 
-`readinessBarrier` provides a way to coordinate these operations without
-coupling application logic to the bus lifecycle events.
+Such initialization should be performed through the bus's `onEstablish` callback. `readinessBarrier` provides a way to coordinate application operations with the resulting readiness state without coupling them directly to the bus lifecycle events.
 
 ## Usage
 
 ```ts
 import { readinessBarrier } from "@shinka-rpc/scenarios";
 
-const ready = readinessBarrier(client, async () => {
-  await authenticate(client);
-});
+const ready = readinessBarrier(client);
 
-await ready;
-
-const data = await client.request("get-data");
+{
+  await ready;
+  const data = await client.request("get-data");
+}
 ```
 
-The returned promise resolves only after the bus has connected and the
-`complete` callback has finished successfully.
+The returned promise resolves when the bus has successfully completed its establishment and entered the connected state.
 
 ## API
 
 ```ts
-function readinessBarrier<SO, TO>(
-  bus: IBus<SO, TO>,
-  complete?: (bus: IBus<SO, TO>) => void | Promise<void>,
-  onFailure?: (e: any, bus: IBus<SO, TO>) => void,
-) => ReusablePromise<void>;
+function readinessBarrier<SO, TO>(bus: IBus<SO, TO>): ReusablePromise<void>;
 ```
 
 | Parameter | Description |
 | --- | --- |
 | `bus` | The bus whose readiness is being tracked. |
-| `complete` | An optional callback executed after each `connected` event. It may perform authentication or other initialization. Defaults to a no-op. |
-| `onFailure` | An optional callback invoked when `complete` fails for the current connection. Defaults to a no-op. |
 
 Returns a `ReusablePromise<void>` that can be awaited across multiple connection cycles.
 
@@ -50,57 +38,37 @@ Returns a `ReusablePromise<void>` that can be awaited across multiple connection
 The barrier follows the bus lifecycle:
 
 - **`connecting`** — resets the barrier.
-- **`connected`** — executes `complete`; the barrier resolves after successful
-  completion.
+- **`connected`** — resolves the barrier.
 - **`disconnecting`** — resets the barrier.
 - **`disconnected`** — resets the barrier.
 
-The barrier is reusable. When the bus disconnects, previously established
-readiness is invalidated. After the next connection, `complete` runs again
-before the barrier resolves.
+The barrier is reusable. Whenever the bus starts a new connection cycle, its previously established readiness is invalidated. It becomes ready again only after the new connection has been successfully established.
+
+Connection-specific initialization, including authentication, is performed by `onEstablish` as part of the bus startup lifecycle. The `connected` event is emitted only after this initialization succeeds.
 
 ```mermaid
 stateDiagram-v2
     state "Not ready" as NotReady
-    state "Initializing" as Initializing
     state "Ready" as Ready
 
     [*] --> NotReady
-    NotReady --> Initializing: connected
-    Initializing --> Ready: complete succeeds
-    Initializing --> NotReady: connection changes
+    NotReady --> Ready: connected
     Ready --> NotReady: connecting / disconnecting / disconnected
-    NotReady --> Initializing: connected
+    NotReady --> Ready: connected
 ```
 
 ## Failure handling
 
-If `complete` throws an exception or returns a rejected promise, the barrier
-does not resolve for that connection. The bus is stopped, and `onFailure` is
-called with the error.
+If `onEstablish` throws an exception or returns a rejected promise, the bus startup fails and the bus is stopped.
 
-This allows the application to distinguish between recoverable failures and
-failures that require intervention. For example, `complete` may refresh an
-expired token and retry authentication itself. If it cannot recover, it can
-throw and let `onFailure` decide how the application should respond.
+Since the `connected` event is not emitted for a failed establishment, the barrier does not resolve. It remains closed until a subsequent successful connection.
 
-If `onFailure` throws, its exception is not caught by `readinessBarrier`.
+A failed establishment does not automatically reject the returned promise. Applications waiting on the barrier should manage cancellation separately if they need to stop waiting.
 
-A failed initialization does not automatically reject the returned promise. The
-barrier remains unresolved until it is reset or otherwise resolved according to
-the lifecycle. Applications that need to cancel an ongoing wait should manage
-that cancellation separately.
-
-If `complete` never settles, the barrier remains closed. The callback is
-responsible for its own timeout and cancellation policies.
+If `onEstablish` never settles, the bus cannot complete its startup, and the barrier remains closed. The callback is responsible for its own timeout and cancellation policies.
 
 ## Important
 
-`readinessBarrier` coordinates application code; it does not prevent the bus
-from sending requests before the barrier resolves. Operations that require a
-ready connection must explicitly await the returned promise.
+`readinessBarrier` coordinates application code; it does not prevent the bus from sending requests before the barrier resolves. Operations that require a ready connection must explicitly await the returned promise.
 
-The implementation also guards against stale asynchronous completions. If the
-bus lifecycle changes while `complete` is running, the result of that obsolete
-invocation cannot mark a later connection as ready or stop it because of an
-outdated failure.
+The barrier only tracks the bus lifecycle. It does not perform authentication, initialization, or other connection-specific operations itself.

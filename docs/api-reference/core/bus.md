@@ -1,5 +1,3 @@
-
-
 # Bus
 
 `Bus` is the connection-level primitive of `@shinka-rpc/core`. It provides the lifecycle and messaging operations used by higher-level components such as [`Client`](./client.md), [`Server`](./server.md), [`Pool`](./pool.md), and [`Hub`](./hub.md).
@@ -26,7 +24,7 @@ Higher-level abstractions determine how connections are organized:
 | `Hub` | one-to-many connection manager |
 | `Pool` | reusable collection of connections |
 
-See the respective documentation for [`Client`](./client.md), [`Server`](./server.md), [`Hub`](./hub.md) and [`Pool`](./pool.md).
+See the respective documentation for [`Client`](./client.md), [`Server`](./server.md), [`Hub`](./hub.md), and [`Pool`](./pool.md).
 
 ## Responsibilities
 
@@ -67,9 +65,79 @@ stateDiagram-v2
 
 `start()` initializes the components required for the connection and prepares the `Bus` to exchange messages.
 
+The startup procedure includes:
+
+1. Initializing the configured components.
+2. Initializing the transport and serializer.
+3. Invoking `onTransportContext`, if provided.
+4. Completing the remaining component initialization.
+5. Invoking `onEstablish`, if provided.
+6. Registering the connection in `outscope`.
+7. Transitioning to `STARTED` and dispatching the `connected` event.
+
+The callbacks have different responsibilities and invocation semantics.
+
+#### Transport context
+
+`onTransportContext` provides access to the context returned by the configured transport:
+
+```typescript
+export type OnTransportContext<SO, TO, TC> = (
+  ctx: TC,
+  thisArg: IBus<SO, TO>,
+) => void;
+```
+
+It is invoked synchronously immediately after the transport and serializer readiness hooks (`onReadyTransport` and `onReadySerializer`) have been called.
+
+Its purpose is to expose transport-specific metadata and capabilities without requiring asynchronous initialization.
+
+The context is transport-specific and its lifetime is tied to the corresponding transport initialization.
+
+See [Transport Context](./transport-context.md) for additional information about transport contexts and their lifetime.
+
+#### Establishing the connection
+
+`onEstablish` is an asynchronous callback invoked at the final stage of startup, immediately before the connection is registered in `outscope`.
+
+```typescript
+export type OnEstablish<SO, TO> = (
+  bus: IBus<SO, TO>,
+) => void | Promise<void>;
+```
+
+Unlike `onTransportContext`, this callback is intended for asynchronous connection preparation that may require actual message exchange.
+
+For example, it can be used to perform an application-level handshake or authorization procedure:
+
+```typescript
+const bus = new Bus({
+  // ...
+  onEstablish: async (bus) => {
+    await bus.request("authorize", credentials);
+  },
+});
+```
+
+At this point, the `Bus` is already capable of sending and receiving requests and data events. However, its lifecycle state is still `STARTING`, and `bus.alive` is still `false`.
+
+This distinction is intentional:
+
+- `alive` indicates that the `Bus` has completed its lifecycle startup.
+- Messaging operations are already available during `onEstablish`.
+- The connection has not yet been registered in `outscope`.
+
+Consequently, `onEstablish` must not use `bus.alive` as an indication of messaging readiness.
+
+The callback is awaited. If it throws an error or returns a rejected promise, startup fails and the normal failed-start cleanup procedure is performed.
+
+This makes `onEstablish` part of the `Bus` lifecycle rather than an application-level notification that runs after startup.
+
 When initialization succeeds, the state becomes `STARTED` and the `connected` event is dispatched.
 
-If initialization fails:
+#### Failed startup
+
+If any startup stage fails, including either callback:
 
 1. The original error is reported through the `error` event.
 2. Cleanup is attempted for the resources initialized so far.
@@ -161,6 +229,8 @@ Lifecycle events are dispatched asynchronously using `queueMicrotask`. Do not tr
 
 The lifecycle event sequence describes the `Bus` state transitions. It does not impose a global ordering on unrelated callbacks, promise continuations, or logging performed by application code.
 
+In particular, `onEstablish` runs before the `connected` event. The fact that messaging is available inside this callback does not mean that the connection has already reached `STARTED`.
+
 ## Messaging API
 
 `Bus` provides operations for application-level messaging:
@@ -208,19 +278,21 @@ A `Bus` is configured through `BusProps`:
 | --- | --- | --- |
 | `outscope` | Yes | Integrates the connection with an external lifecycle. |
 | `transport` | Yes | Provides the underlying communication transport. |
-| `serializer` | No | Configures message serialization. |
+| `serializer` | Yes | Configures message serialization. |
 | `limon` | No | Configures optional liveness monitoring. |
 | `lock` | No | Configures optional exclusive-channel coordination. |
 | `responseTimeout` | No | Configures the default response timeout. |
-| `complete` | No | Receives the transport context after transport and serializer initialization. |
-
-The `complete` callback provides access to the context returned by the configured transport. It is invoked after the transport and serializer have been initialized, before LiMon initialization.
-
-The context is transport-specific and may expose capabilities that are not part of the common `Bus` API. Its lifetime is tied to the corresponding transport initialization.
-
-See [Transport Context](./transport-context.md) for the callback signature, invocation timing, and context lifetime.
+| `onTransportContext` | No | Receives the transport context after transport and serializer readiness hooks. |
+| `onEstablish` | No | Performs asynchronous connection preparation before registration in `outscope`. |
 
 The default serializer configuration uses an array root. Transport and serializer implementations can provide additional configuration options.
+
+### Callback comparison
+
+| Callback | Invocation | Purpose | Async |
+| --- | --- | --- | --- |
+| `onTransportContext` | Immediately after transport and serializer readiness hooks | Access transport-specific context and metadata | No |
+| `onEstablish` | At the final startup stage, before `outscope` registration | Perform application-level connection preparation | Yes |
 
 ## Lifecycle guarantees
 
@@ -230,9 +302,10 @@ The lifecycle implementation is designed to provide the following guarantees:
 - Concurrent calls targeting the same pending transition share its outcome.
 - Opposite transitions are serialized and re-evaluate the state before proceeding.
 - A failed start attempts cleanup, reports the original error, and restores the internal state to `STOPPED`.
+- A failure in `onEstablish` is treated as a startup failure.
 - Shutdown attempts all applicable cleanup steps, reports cleanup errors, and restores the internal state to `STOPPED`.
 - The instance remains eligible for a subsequent lifecycle operation after a transition failure.
+- Messaging operations are available during `onEstablish`, even though the `Bus` is still in `STARTING` and `alive` is `false`.
 - Lifecycle events describe the transition and resulting state; they do not guarantee ordering relative to unrelated application-level continuations.
 
 These guarantees concern the `Bus` lifecycle and its internal state. They do not guarantee that a failing external transport or integration has successfully released every resource.
-

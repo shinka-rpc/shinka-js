@@ -67,6 +67,12 @@
     },
     "nx": {
       "typescript": "$typescript"
+    },
+    "lerna": {
+      "tar": "^8"
+    },
+    "pacote": {
+      "tar": "^8"
     }
   },
   "allowScripts": {

@@ -37,11 +37,10 @@ asynchronous resource acquisition.
 ```ts
 import { readinessBarrier } from "@shinka-rpc/scenarios";
 
-const ready = readinessBarrier(client, async () => {
-  await authenticate(client);
-});
+const ready = readinessBarrier(client);
 
-await ready;
-
-const data = await client.request("get-data");
+{
+  await ready;
+  const data = await client.request("get-data");
+}
 ```
